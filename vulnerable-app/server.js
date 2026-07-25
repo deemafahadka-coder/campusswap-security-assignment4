@@ -41,7 +41,7 @@ function startSession(res, user) {
   // VULN [V2]/[V3]: the session cookie is missing HttpOnly, SameSite and Secure.
   //   - No HttpOnly  => document.cookie is readable by injected JS (helps XSS).
   //   - No SameSite  => the cookie rides along on cross-site requests (helps CSRF).
-  res.cookie('sid', sid, { path: '/' });
+res.cookie('sid', sid, { path: '/', httpOnly: true, sameSite: 'strict' });
 }
 
 app.use((req, res, next) => {
@@ -74,12 +74,12 @@ app.get('/search', (req, res) => {
   // The search term is concatenated straight into the SQL string. A crafted
   // `q` can break out of the string literal and UNION in data from other
   // tables (the query returns 3 columns: id, title, price).
-  const sql = `SELECT id, title, price FROM items WHERE title LIKE '%${q}%'`;
+  const sql = `SELECT id, title, price FROM items WHERE title LIKE ?`;
   // =========================================================================
 
   let rows = [];
   try {
-    rows = db.prepare(sql).all();
+   rows = db.prepare(sql).all(`%${q}%`);
   } catch (e) {
     rows = [];
   }
@@ -97,15 +97,15 @@ app.post('/login', (req, res) => {
   // ============================ VULN [V1] SQL Injection =====================
   // Both values are concatenated into the query, so an attacker can comment
   // out the password check or force the WHERE clause to always be true.
-  const sql = `SELECT * FROM users WHERE username = '${username}' AND password = '${password}'`;
-  // =========================================================================
+const sql = `SELECT * FROM users WHERE username = ? AND password = ?`;
+// =========================================================================
 
-  let user = null;
-  try {
-    user = db.prepare(sql).get();
-  } catch (e) {
-    user = null;
-  }
+let user = null;
+try {
+  user = db.prepare(sql).get(username, password);
+} catch (e) {
+  user = null;
+}
 
   if (!user) {
     return res.send(V.renderLogin({ session: req.session, error: 'Invalid username or password.' }));
